@@ -21,6 +21,8 @@
   --included-bg: #d5eef2;
   --ultra: #7a5e1e;
   --ultra-bg: #f4e7c8;
+  --solo: #a84935;
+  --solo-bg: #f8e4dc;
   --shadow: 0 8px 24px rgba(7, 42, 56, 0.08);
   --radius: 14px;
   --font: "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
@@ -336,6 +338,10 @@ h2 {
 .rate-card-economy h3 { color: var(--economy); }
 .rate-card-all_included h3 { color: var(--included); }
 .rate-card-ultra h3 { color: var(--gold-ink); }
+.rate-card-solo h3,
+.rate-card-solo_economy h3,
+.rate-card-solo_all_included h3,
+.rate-card-solo_ultra h3 { color: var(--solo); }
 
 .footnotes {
   margin: 1rem 0 0;
@@ -1040,6 +1046,9 @@ tr.quote-band > td {
 .tier-economy { background: var(--economy-bg); color: var(--economy); }
 .tier-all_included { background: var(--included-bg); color: var(--included); }
 .tier-ultra { background: var(--ultra-bg); color: var(--ultra); }
+.tier-solo_economy,
+.tier-solo_all_included,
+.tier-solo_ultra { background: var(--solo-bg); color: var(--solo); }
 
 .offer {
   font-weight: 650;

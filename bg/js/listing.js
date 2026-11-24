@@ -4,9 +4,26 @@ const TIER_LABELS = {
   ECONOMY: "Economy",
   ALL_INCLUDED: "All included",
   ULTRA: "Ultra",
+  SOLO_ECONOMY: "Solo Economy",
+  SOLO_ALL_INCLUDED: "Solo All included",
+  SOLO_ULTRA: "Solo Ultra",
 };
-const TIER_ORDER = ["ECONOMY", "ALL_INCLUDED", "ULTRA"];
-const TIER_SORT_RANK = { ULTRA: 0, ALL_INCLUDED: 1, ECONOMY: 2 };
+const TIER_ORDER = ["ECONOMY", "ALL_INCLUDED", "ULTRA", "SOLO_ECONOMY", "SOLO_ALL_INCLUDED", "SOLO_ULTRA"];
+const SOLO_TIERS = ["SOLO_ECONOMY", "SOLO_ALL_INCLUDED", "SOLO_ULTRA"];
+const SHARED_TIERS = ["ECONOMY", "ALL_INCLUDED", "ULTRA"];
+const SOLO_RATE_LABELS = {
+  SOLO_ECONOMY: "Economy",
+  SOLO_ALL_INCLUDED: "All included",
+  SOLO_ULTRA: "Ultra",
+};
+const TIER_SORT_RANK = {
+  ULTRA: 0,
+  SOLO_ULTRA: 1,
+  ALL_INCLUDED: 2,
+  SOLO_ALL_INCLUDED: 3,
+  ECONOMY: 4,
+  SOLO_ECONOMY: 5,
+};
 const SYMBOLS = { EUR: "€", USD: "$", GBP: "£" };
 const MULTI_SELECT_IDS = ["filter-line", "filter-ship", "filter-comment"];
 const DEFAULT_DEPARTURE_DAYS = 89;
@@ -24,9 +41,10 @@ function trackFilter(name, value) {
 }
 
 function trackSort() {
+  const sorts = viewState().sorts;
   track("sort_change", {
-    sort_key: state.sorts.map((spec) => spec.key).join(","),
-    sort_dir: state.sorts.map((spec) => spec.dir).join(","),
+    sort_key: sorts.map((spec) => spec.key).join(","),
+    sort_dir: sorts.map((spec) => spec.dir).join(","),
   });
 }
 
@@ -66,10 +84,14 @@ function defaultSorts() {
 }
 
 const state = defaultState();
+const soloState = defaultState();
 const multiSelects = {};
 const sliderResets = [];
+const soloSliderResets = [];
 const sliders = {};
+const soloSliders = {};
 const sliderBounds = { nights: null, price: null, ppd: null, date: null };
+const soloSliderBounds = { nights: null, price: null, ppd: null, date: null };
 const SORT_FIELDS = {
   title: true,
   cruiseline: true,
@@ -107,14 +129,47 @@ function money(amount, currency) {
   return symbol + Number(amount).toLocaleString("en-GB");
 }
 
+function ceilingSentence(caps) {
+  if (!caps || !caps.ECONOMY || !caps.ALL_INCLUDED || !caps.ULTRA) return "";
+  let sentence = " A dollar fare is listed under " + caps.ECONOMY +
+    " per night for Economy, " + caps.ALL_INCLUDED + " for All included, and " +
+    caps.ULTRA + " for Ultra.";
+  if (caps.SOLO_ECONOMY && caps.SOLO_ALL_INCLUDED && caps.SOLO_ULTRA) {
+    sentence += " Solo fares are listed under " + caps.SOLO_ECONOMY + ", " +
+      caps.SOLO_ALL_INCLUDED + ", and " + caps.SOLO_ULTRA + ".";
+  }
+  return sentence;
+}
+
 function fxNote(fx) {
-  if (!fx || typeof fx.usd_eur !== "number" || !fx.date) return "";
+  if (!fx || typeof fx.usd_eur !== "number") return "";
+  const ceilings = ceilingSentence(fx.ceilings);
+  if (fx.fallback) {
+    const perEuro = fx.per_eur || {};
+    const dollars = Number(perEuro.USD).toLocaleString("en-GB", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    let standin = "The European Central Bank rate was unavailable, so one euro was taken as " +
+      dollars + " dollars";
+    if (typeof perEuro.GBP === "number") {
+      const pounds = perEuro.GBP.toLocaleString("en-GB", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      standin += " and " + pounds + " pounds";
+    }
+    return standin + "." + ceilings +
+      " That stand-in orders a euro quote against a dollar quote of the same sailing. The prices themselves stay in the currency each site published.";
+  }
+  if (!fx.date) return "";
   const euros = fx.usd_eur.toLocaleString("en-GB", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 4,
   });
   return "One dollar was " + euros + " euros on " + formatDate(fx.date) +
-    " (European Central Bank). That rate orders a euro quote against a dollar quote of the same sailing. The prices themselves stay in the currency each site published.";
+    " (European Central Bank)." + ceilings +
+    " That rate orders a euro quote against a dollar quote of the same sailing. The prices themselves stay in the currency each site published.";
 }
 
 function formatDate(iso) {
@@ -143,8 +198,28 @@ function formatCompactDate(iso) {
   });
 }
 
-function unique(field) {
-  return [...new Set(rows.map((row) => row[field]).filter((value) => value != null && value !== ""))].sort(
+function isSoloComment(comment) {
+  return SOLO_TIERS.indexOf(comment) !== -1;
+}
+
+function rowsForOccupancy(list, solo) {
+  return (list || rows).filter((row) => isSoloComment(row.comment) === !!solo);
+}
+
+function viewingSolo() {
+  return listingTab === "solo";
+}
+
+function viewState() {
+  return viewingSolo() ? soloState : state;
+}
+
+function viewRows() {
+  return rowsForOccupancy(rows, viewingSolo());
+}
+
+function unique(field, list) {
+  return [...new Set((list || rows).map((row) => row[field]).filter((value) => value != null && value !== ""))].sort(
     (left, right) => {
       if (typeof left === "number" && typeof right === "number") return left - right;
       return String(left).localeCompare(String(right), "en", { numeric: true, sensitivity: "base" });
@@ -183,9 +258,14 @@ function singleFareLabel(quote) {
   return "View " + name + " fare";
 }
 
-function uniqueTiers() {
-  const have = new Set(rows.map((row) => row.comment).filter(Boolean));
+function uniqueTiers(list) {
+  const have = new Set((list || rows).map((row) => row.comment).filter(Boolean));
   return TIER_ORDER.filter((tier) => have.has(tier));
+}
+
+function tierSelected(selected, comment) {
+  if (!selected || !selected.length) return true;
+  return selected.indexOf(comment) !== -1;
 }
 
 function inSelected(selected, value) {
@@ -221,7 +301,7 @@ function rowMatches(row, filters) {
   const quotes = quoteList(row);
   if (!inSelected(filters.cruiseline, row.cruiseline)) return false;
   if (!inSelected(filters.ship, row.ship)) return false;
-  if (!inSelected(filters.comment, row.comment)) return false;
+  if (!tierSelected(filters.comment, row.comment)) return false;
   const needle = searchNeedle(filters);
   if (needle && !quotes.some((quote) => quoteMatchesSearch(quote, needle)) && !quoteMatchesSearch(row, needle)) return false;
   if (filters.nightsMin != null && (row.number_of_days == null || row.number_of_days < filters.nightsMin)) return false;
@@ -239,8 +319,8 @@ function matches(row) {
   return rowMatches(row, state);
 }
 
-function bounds(field) {
-  const values = rows.map((row) => row[field]).filter((value) => typeof value === "number");
+function bounds(field, list) {
+  const values = (list || rows).map((row) => row[field]).filter((value) => typeof value === "number");
   if (!values.length) return null;
   return { min: Math.min(...values), max: Math.max(...values) };
 }
@@ -284,8 +364,8 @@ function normalizeTier(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
   const upper = raw.toUpperCase().replace(/[-\s]+/g, "_");
-  if (TIER_LABELS[upper]) return upper;
   const lowered = raw.toLowerCase();
+  if (TIER_LABELS[upper]) return upper;
   const fromLabel = Object.keys(TIER_LABELS).find((key) => TIER_LABELS[key].toLowerCase() === lowered);
   return fromLabel || "";
 }
@@ -371,28 +451,29 @@ function parseListingQuery(search) {
   return patch;
 }
 
-function applyListingPatch(patch) {
+function applyListingPatch(patch, target) {
+  const current = target || state;
   if (!patch) return;
-  if (patch.title != null) state.title = patch.title;
-  if (patch.cruiseline) state.cruiseline = patch.cruiseline;
-  if (patch.ship) state.ship = patch.ship;
-  if (patch.comment) state.comment = patch.comment;
-  if (patch.sorts) state.sorts = patch.sorts;
+  if (patch.title != null) current.title = patch.title;
+  if (patch.cruiseline) current.cruiseline = patch.cruiseline;
+  if (patch.ship) current.ship = patch.ship;
+  if (patch.comment) current.comment = patch.comment;
+  if (patch.sorts) current.sorts = patch.sorts;
   if (patch.nights) {
-    state.nightsMin = patch.nights.min;
-    state.nightsMax = patch.nights.max;
+    current.nightsMin = patch.nights.min;
+    current.nightsMax = patch.nights.max;
   }
   if (patch.price) {
-    state.priceMin = patch.price.min;
-    state.priceMax = patch.price.max;
+    current.priceMin = patch.price.min;
+    current.priceMax = patch.price.max;
   }
   if (patch.ppd) {
-    state.ppdMin = patch.ppd.min;
-    state.ppdMax = patch.ppd.max;
+    current.ppdMin = patch.ppd.min;
+    current.ppdMax = patch.ppd.max;
   }
   if (patch.departs) {
-    state.dateFrom = patch.departs.min;
-    state.dateTo = patch.departs.max;
+    current.dateFrom = patch.departs.min;
+    current.dateTo = patch.departs.max;
   }
 }
 
@@ -410,8 +491,8 @@ function isDefaultDateRange(from, to, range) {
 }
 
 function queryFromState(filters, bounds) {
-  const current = filters || state;
-  const ranges = bounds || sliderBounds;
+  const current = filters || viewState();
+  const ranges = bounds || (viewingSolo() ? soloSliderBounds : sliderBounds);
   const params = new URLSearchParams();
   if (current.title) params.set("search", current.title);
   writeList(params, "line", current.cruiseline);
@@ -438,6 +519,7 @@ function queryFromState(filters, bounds) {
 
 const LISTING_TABS = Object.assign(Object.create(null), {
   rates: "tab-rates",
+  solo: "tab-solo",
   mcp: "tab-mcp",
 });
 
@@ -470,17 +552,25 @@ function writeQuery() {
   } catch (_error) {}
 }
 
-function syncListingControls() {
-  const title = document.getElementById("filter-title");
-  if (title) title.value = state.title;
-  if (multiSelects["filter-line"]) multiSelects["filter-line"].setSelected(state.cruiseline);
-  if (multiSelects["filter-ship"]) multiSelects["filter-ship"].setSelected(state.ship);
-  if (multiSelects["filter-comment"]) multiSelects["filter-comment"].setSelected(state.comment);
-  if (sliders.nights) sliders.nights.setValues(state.nightsMin, state.nightsMax);
-  if (sliders.price) sliders.price.setValues(state.priceMin, state.priceMax);
-  if (sliders.per_night) sliders.per_night.setValues(state.ppdMin, state.ppdMax);
-  if (sliders.departs && state.dateFrom && state.dateTo) {
-    sliders.departs.setValues(isoToDay(state.dateFrom), isoToDay(state.dateTo));
+function syncListingControls(target, ids, sliderSet) {
+  const current = target || state;
+  const controls = ids || {
+    title: "filter-title",
+    line: "filter-line",
+    ship: "filter-ship",
+    comment: "filter-comment",
+  };
+  const bound = sliderSet || sliders;
+  const title = document.getElementById(controls.title);
+  if (title) title.value = current.title;
+  if (multiSelects[controls.line]) multiSelects[controls.line].setSelected(current.cruiseline);
+  if (multiSelects[controls.ship]) multiSelects[controls.ship].setSelected(current.ship);
+  if (multiSelects[controls.comment]) multiSelects[controls.comment].setSelected(current.comment);
+  if (bound.nights) bound.nights.setValues(current.nightsMin, current.nightsMax);
+  if (bound.price) bound.price.setValues(current.priceMin, current.priceMax);
+  if (bound.per_night) bound.per_night.setValues(current.ppdMin, current.ppdMax);
+  if (bound.departs && current.dateFrom && current.dateTo) {
+    bound.departs.setValues(isoToDay(current.dateFrom), isoToDay(current.dateTo));
   }
 }
 
@@ -588,7 +678,7 @@ function setupMultiSelect(id, values, labels, setter, filterName) {
   paint();
 }
 
-function setupDualSlider(rootId, minId, maxId, range, step, format, apply, filterName, initial) {
+function setupDualSlider(rootId, minId, maxId, range, step, format, apply, filterName, initial, boundsBag, resetList, sliderBag) {
   const root = document.getElementById(rootId);
   const minEl = document.getElementById(minId);
   const maxEl = document.getElementById(maxId);
@@ -690,13 +780,16 @@ function setupDualSlider(rootId, minId, maxId, range, step, format, apply, filte
     paint();
   }
 
-  if (filterName === "nights") sliderBounds.nights = range;
-  if (filterName === "price") sliderBounds.price = range;
-  if (filterName === "per_night") sliderBounds.ppd = range;
-  if (filterName === "departs") sliderBounds.date = range;
-  if (filterName) sliders[filterName] = { reset, setValues };
+  const bag = boundsBag || sliderBounds;
+  const resets = resetList || sliderResets;
+  const sliderSet = sliderBag || sliders;
+  if (filterName === "nights") bag.nights = range;
+  if (filterName === "price") bag.price = range;
+  if (filterName === "per_night") bag.ppd = range;
+  if (filterName === "departs") bag.date = range;
+  if (filterName) sliderSet[filterName] = { reset, setValues };
 
-  sliderResets.push(reset);
+  resets.push(reset);
   reset();
 }
 
@@ -735,11 +828,11 @@ function compareRows(leftRow, rightRow, sorts) {
 }
 
 function compare(leftRow, rightRow) {
-  return compareRows(leftRow, rightRow, state.sorts);
+  return compareRows(leftRow, rightRow, viewState().sorts);
 }
 
 function sortSpec(key) {
-  return state.sorts.find((spec) => spec.key === key);
+  return viewState().sorts.find((spec) => spec.key === key);
 }
 
 function sortIndicator(key) {
@@ -879,14 +972,15 @@ function sailingHtml(row, open) {
 
 function render(options) {
   if (!options || !options.keepOpen) openOverride.clear();
-  const visible = rows.filter(matches).sort(compare);
+  const current = viewState();
+  const visible = viewRows().filter((row) => rowMatches(row, current)).sort(compare);
   const currencies = uniqueFrom(visible, "currency");
   const cheapest = cheapestByCurrency(visible);
   const cheapestBits = currencies.map((code) => {
     const row = cheapest[code];
     return row ? money(row.price_per_day, code) + "/night" : null;
   }).filter(Boolean);
-  const stats = document.getElementById("stats");
+  const stats = document.getElementById(viewingSolo() ? "solo-stats" : "stats");
   if (stats) {
     stats.textContent =
       visible.length + " shown" +
@@ -985,6 +1079,7 @@ function setupControlTabs() {
     });
     const name = tab.id.startsWith("tab-") ? tab.id.slice(4) : "";
     setListingTab(name);
+    render();
     if (!silent) writeQuery();
   }
 
@@ -1013,124 +1108,215 @@ function setupControlTabs() {
   });
 }
 
-function initListing() {
-  setupControlTabs();
+function prefixIds(root, prefix) {
+  const map = {};
+  root.querySelectorAll("[id]").forEach((el) => {
+    map[el.id] = prefix + el.id;
+  });
+  if (root.id) map[root.id] = prefix + root.id;
+  if (root.id && map[root.id]) root.id = map[root.id];
+  root.querySelectorAll("[id]").forEach((el) => {
+    if (map[el.id]) el.id = map[el.id];
+  });
+  ["aria-labelledby", "aria-controls"].forEach((attr) => {
+    root.querySelectorAll("[" + attr + "]").forEach((el) => {
+      const value = el.getAttribute(attr);
+      if (map[value]) el.setAttribute(attr, map[value]);
+    });
+  });
+}
+
+function cloneFilters(panel) {
+  const source = document.getElementById("filters");
+  if (!source || !panel || document.getElementById("solo-filters")) return;
+  const copy = source.cloneNode(true);
+  prefixIds(copy, "solo-");
+  panel.appendChild(copy);
+}
+
+function commentsForShared(comments) {
+  return (comments || []).filter((value) => SHARED_TIERS.indexOf(value) !== -1);
+}
+
+function commentsForSolo(comments) {
+  const out = [];
+  (comments || []).forEach((value) => {
+    if (value === "ECONOMY" || value === "SOLO_ECONOMY") out.push("SOLO_ECONOMY");
+    else if (value === "ALL_INCLUDED" || value === "SOLO_ALL_INCLUDED") out.push("SOLO_ALL_INCLUDED");
+    else if (value === "ULTRA" || value === "SOLO_ULTRA") out.push("SOLO_ULTRA");
+  });
+  return out;
+}
+
+function dateBoundsFor(list, departure) {
+  const dates = unique("date", list);
+  if (!dates.length) return null;
+  return {
+    min: Math.min(isoToDay(dates[0]), departure.min),
+    max: Math.max(isoToDay(dates[dates.length - 1]), departure.max),
+  };
+}
+
+function mountFilters(ids, target, list, boundsBag, resets, sliderBag) {
   setupMultiSelect(
-    "filter-line",
-    unique("cruiseline"),
+    ids.line,
+    unique("cruiseline", list),
     null,
-    (values) => { state.cruiseline = values; },
+    (values) => { target.cruiseline = values; },
     "line",
   );
   setupMultiSelect(
-    "filter-ship",
-    unique("ship"),
+    ids.ship,
+    unique("ship", list),
     null,
-    (values) => { state.ship = values; },
+    (values) => { target.ship = values; },
     "ship",
   );
   setupMultiSelect(
-    "filter-comment",
-    uniqueTiers(),
-    TIER_LABELS,
-    (values) => { state.comment = values; },
+    ids.comment,
+    uniqueTiers(list),
+    ids.labels,
+    (values) => { target.comment = values; },
     "rate",
   );
-
-  const nightsBounds = bounds("number_of_days");
-  const priceBounds = bounds("lowest_price");
-  const ppdBounds = bounds("price_per_day");
-  const dates = unique("date");
   const departure = defaultDepartureWindow();
   setDepartureWindow(departure);
-  const dateBounds = dates.length
-    ? {
-        min: Math.min(isoToDay(dates[0]), departure.min),
-        max: Math.max(isoToDay(dates[dates.length - 1]), departure.max),
-      }
-    : null;
-
   setupDualSlider(
-    "slider-nights",
-    "filter-nights-min",
-    "filter-nights-max",
-    nightsBounds,
-    1,
-    formatNumber,
-    (lo, hi) => {
-      state.nightsMin = lo;
-      state.nightsMax = hi;
-    },
-    "nights",
+    ids.nights, ids.nightsMin, ids.nightsMax,
+    bounds("number_of_days", list),
+    1, formatNumber,
+    (lo, hi) => { target.nightsMin = lo; target.nightsMax = hi; },
+    "nights", null, boundsBag, resets, sliderBag,
   );
   setupDualSlider(
-    "slider-price",
-    "filter-price-min",
-    "filter-price-max",
-    priceBounds,
-    1,
-    formatNumber,
-    (lo, hi) => {
-      state.priceMin = lo;
-      state.priceMax = hi;
-    },
-    "price",
+    ids.price, ids.priceMin, ids.priceMax,
+    bounds("lowest_price", list),
+    1, formatNumber,
+    (lo, hi) => { target.priceMin = lo; target.priceMax = hi; },
+    "price", null, boundsBag, resets, sliderBag,
   );
   setupDualSlider(
-    "slider-ppd",
-    "filter-ppd-min",
-    "filter-ppd-max",
-    ppdBounds,
-    1,
-    formatNumber,
-    (lo, hi) => {
-      state.ppdMin = lo;
-      state.ppdMax = hi;
-    },
-    "per_night",
+    ids.ppd, ids.ppdMin, ids.ppdMax,
+    bounds("price_per_day", list),
+    1, formatNumber,
+    (lo, hi) => { target.ppdMin = lo; target.ppdMax = hi; },
+    "per_night", null, boundsBag, resets, sliderBag,
   );
   setupDualSlider(
-    "slider-date",
-    "filter-date-from",
-    "filter-date-to",
-    dateBounds,
-    1,
-    (day) => formatCompactDate(dayToIso(day)),
-    (lo, hi) => {
-      state.dateFrom = dayToIso(lo);
-      state.dateTo = dayToIso(hi);
-    },
-    "departs",
-    departure,
+    ids.date, ids.dateFrom, ids.dateTo,
+    dateBoundsFor(list, departure),
+    1, (day) => formatCompactDate(dayToIso(day)),
+    (lo, hi) => { target.dateFrom = dayToIso(lo); target.dateTo = dayToIso(hi); },
+    "departs", departure, boundsBag, resets, sliderBag,
   );
-
-  bindText("filter-title", (value) => {
-    state.title = value.trim().toLowerCase();
+  bindText(ids.title, (value) => {
+    target.title = value.trim().toLowerCase();
   }, "search");
+}
+
+function clearFilters(target, ids, resets) {
+  Object.assign(target, defaultState());
+  const title = document.getElementById(ids.title);
+  if (title) title.value = "";
+  [ids.line, ids.ship, ids.comment].forEach((id) => {
+    if (multiSelects[id]) multiSelects[id].setSelected([]);
+  });
+  closeMultiSelects();
+  resets.forEach((reset) => reset());
+  render();
+  track("clear_filters");
+}
+
+function initListing() {
+  const soloPanel = document.getElementById("panel-solo");
+  if (soloPanel) cloneFilters(soloPanel);
+  setupControlTabs();
+  const sharedRows = rowsForOccupancy(rows, false);
+  const soloRows = rowsForOccupancy(rows, true);
+  mountFilters({
+    line: "filter-line",
+    ship: "filter-ship",
+    comment: "filter-comment",
+    labels: TIER_LABELS,
+    nights: "slider-nights",
+    nightsMin: "filter-nights-min",
+    nightsMax: "filter-nights-max",
+    price: "slider-price",
+    priceMin: "filter-price-min",
+    priceMax: "filter-price-max",
+    ppd: "slider-ppd",
+    ppdMin: "filter-ppd-min",
+    ppdMax: "filter-ppd-max",
+    date: "slider-date",
+    dateFrom: "filter-date-from",
+    dateTo: "filter-date-to",
+    title: "filter-title",
+  }, state, sharedRows, sliderBounds, sliderResets, sliders);
+  mountFilters({
+    line: "solo-filter-line",
+    ship: "solo-filter-ship",
+    comment: "solo-filter-comment",
+    labels: SOLO_RATE_LABELS,
+    nights: "solo-slider-nights",
+    nightsMin: "solo-filter-nights-min",
+    nightsMax: "solo-filter-nights-max",
+    price: "solo-slider-price",
+    priceMin: "solo-filter-price-min",
+    priceMax: "solo-filter-price-max",
+    ppd: "solo-slider-ppd",
+    ppdMin: "solo-filter-ppd-min",
+    ppdMax: "solo-filter-ppd-max",
+    date: "solo-slider-date",
+    dateFrom: "solo-filter-date-from",
+    dateTo: "solo-filter-date-to",
+    title: "solo-filter-title",
+  }, soloState, soloRows, soloSliderBounds, soloSliderResets, soloSliders);
 
   if (typeof window !== "undefined" && window.location) {
-    applyListingPatch(parseListingQuery(window.location.search));
-    syncListingControls();
+    const patch = parseListingQuery(window.location.search);
+    if (listingTab === "solo") {
+      if (patch.comment) patch.comment = commentsForSolo(patch.comment);
+      applyListingPatch(patch, soloState);
+      syncListingControls(soloState, {
+        title: "solo-filter-title",
+        line: "solo-filter-line",
+        ship: "solo-filter-ship",
+        comment: "solo-filter-comment",
+      }, soloSliders);
+    } else {
+      if (patch.comment) patch.comment = commentsForShared(patch.comment);
+      applyListingPatch(patch, state);
+      syncListingControls(state, {
+        title: "filter-title",
+        line: "filter-line",
+        ship: "filter-ship",
+        comment: "filter-comment",
+      }, sliders);
+    }
   }
 
   const clear = document.getElementById("clear");
   if (clear) {
-    clear.addEventListener("click", () => {
-      Object.assign(state, defaultState());
-      const title = document.getElementById("filter-title");
-      if (title) title.value = "";
-      MULTI_SELECT_IDS.forEach((id) => {
-        if (multiSelects[id]) multiSelects[id].setSelected([]);
-      });
-      closeMultiSelects();
-      sliderResets.forEach((reset) => reset());
-      render();
-      track("clear_filters");
-    });
+    clear.addEventListener("click", () => clearFilters(state, {
+      title: "filter-title",
+      line: "filter-line",
+      ship: "filter-ship",
+      comment: "filter-comment",
+    }, sliderResets));
+  }
+  const soloClear = document.getElementById("solo-clear");
+  if (soloClear) {
+    soloClear.addEventListener("click", () => clearFilters(soloState, {
+      title: "solo-filter-title",
+      line: "solo-filter-line",
+      ship: "solo-filter-ship",
+      comment: "solo-filter-comment",
+    }, soloSliderResets));
   }
 
   document.querySelectorAll(".rate-card").forEach((card) => {
-    const apply = () => {
+      const apply = () => {
+      if (SHARED_TIERS.indexOf(card.dataset.tier) === -1) return;
       toggleComment(card.dataset.tier);
       render();
       trackFilter("rate", state.comment.join(","));
@@ -1152,7 +1338,7 @@ function initListing() {
         const key = others.getAttribute("data-others");
         const row = rows.find((item) => sailingKey(item) === key);
         if (row) {
-          const open = openOverride.has(key) ? openOverride.get(key) : shouldAutoOpen(row, state);
+          const open = openOverride.has(key) ? openOverride.get(key) : shouldAutoOpen(row, viewState());
           openOverride.set(key, !open);
           render({ keepOpen: true });
         }
@@ -1170,11 +1356,12 @@ function initListing() {
       const button = event.target.closest("[data-sort]");
       if (!button) return;
       const key = button.getAttribute("data-sort");
-      const primary = state.sorts[0];
+      const current = viewState();
+      const primary = current.sorts[0];
       if (primary && primary.key === key) {
         primary.dir = primary.dir === "asc" ? "desc" : "asc";
       } else {
-        state.sorts = [{ key: key, dir: "asc" }];
+        current.sorts = [{ key: key, dir: "asc" }];
       }
       render();
       trackSort();
@@ -1223,6 +1410,8 @@ if (typeof module !== "undefined" && module.exports) {
     sortsEqual,
     normalizeTier,
     toggleComment,
+    isSoloComment,
+    rowsForOccupancy,
     setupMultiSelect,
     closeMultiSelects,
     multiSelects,
