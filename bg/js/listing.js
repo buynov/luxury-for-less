@@ -26,7 +26,6 @@ const TIER_SORT_RANK = {
 };
 const SYMBOLS = { EUR: "€", USD: "$", GBP: "£" };
 const MULTI_SELECT_IDS = ["filter-line", "filter-ship", "filter-comment"];
-const DEFAULT_DEPARTURE_DAYS = 89;
 
 function track(name, params) {
   if (typeof gtag !== "function") return;
@@ -335,22 +334,6 @@ function dayToIso(day) {
   return new Date(day * 86400000).toISOString().slice(0, 10);
 }
 
-function todayDay(now) {
-  const date = now instanceof Date ? now : new Date();
-  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
-}
-
-function defaultDepartureWindow(now) {
-  const start = todayDay(now);
-  return { min: start, max: start + DEFAULT_DEPARTURE_DAYS };
-}
-
-let departureWindow = null;
-
-function setDepartureWindow(window) {
-  departureWindow = window;
-}
-
 function formatNumber(value) {
   return Number(value).toLocaleString("en-GB");
 }
@@ -483,9 +466,6 @@ function isDefaultNumericRange(min, max, range) {
 }
 
 function isDefaultDateRange(from, to, range) {
-  if (departureWindow) {
-    return from === dayToIso(departureWindow.min) && to === dayToIso(departureWindow.max);
-  }
   if (!range) return !from && !to;
   return from === dayToIso(range.min) && to === dayToIso(range.max);
 }
@@ -1148,12 +1128,12 @@ function commentsForSolo(comments) {
   return out;
 }
 
-function dateBoundsFor(list, departure) {
+function dateBoundsFor(list) {
   const dates = unique("date", list);
   if (!dates.length) return null;
   return {
-    min: Math.min(isoToDay(dates[0]), departure.min),
-    max: Math.max(isoToDay(dates[dates.length - 1]), departure.max),
+    min: isoToDay(dates[0]),
+    max: isoToDay(dates[dates.length - 1]),
   };
 }
 
@@ -1179,8 +1159,6 @@ function mountFilters(ids, target, list, boundsBag, resets, sliderBag) {
     (values) => { target.comment = values; },
     "rate",
   );
-  const departure = defaultDepartureWindow();
-  setDepartureWindow(departure);
   setupDualSlider(
     ids.nights, ids.nightsMin, ids.nightsMax,
     bounds("number_of_days", list),
@@ -1204,10 +1182,10 @@ function mountFilters(ids, target, list, boundsBag, resets, sliderBag) {
   );
   setupDualSlider(
     ids.date, ids.dateFrom, ids.dateTo,
-    dateBoundsFor(list, departure),
+    dateBoundsFor(list),
     1, (day) => formatCompactDate(dayToIso(day)),
     (lo, hi) => { target.dateFrom = dayToIso(lo); target.dateTo = dayToIso(hi); },
-    "departs", departure, boundsBag, resets, sliderBag,
+    "departs", null, boundsBag, resets, sliderBag,
   );
   bindText(ids.title, (value) => {
     target.title = value.trim().toLowerCase();
@@ -1397,8 +1375,6 @@ if (typeof module !== "undefined" && module.exports) {
     fxNote,
     defaultState,
     defaultSorts,
-    defaultDepartureWindow,
-    setDepartureWindow,
     dayToIso,
     tierRank,
     compareRows,

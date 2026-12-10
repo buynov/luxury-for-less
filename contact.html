@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact us · LuxuryForLess.cruises</title>
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-L0E0KED4Q6"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-L0E0KED4Q6');
+  </script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <link rel="icon" href="./img/logo.png" type="image/png">
+  <link rel="stylesheet" href="./css/main.css">
+</head>
+<body>
+  <a class="skip" href="#contact">Skip to contact</a>
+  <header>
+    <div class="header-bar">
+      <a class="brand" href="./index.html">
+        <img class="logo" src="./img/logo.png" width="64" height="64" alt="">
+        <div class="brand-text">
+          <h1>LuxuryForLess.cruises</h1>
+          <p>Premium balcony cabins and ultra luxury suites at reasonable prices</p>
+        </div>
+      </a>
+      <p class="crawl-date">
+        <span class="crawl-date-label">Last update</span>
+        <time datetime="2026-12-10">10 Dec 2026</time>
+      </p>
+    </div>
+  </header>
+  <main>
+    <section class="panel about" id="contact">
+      <h2>Contact us</h2>
+<p>This page lists fares from agencies and cruise lines. It does not take bookings.</p>
+<p>Write if a sailing, a price, or the page needs a correction, or if you have a question about a fare.</p>
+<p>Your message is emailed to the site owner and is not kept on the site.</p>
+      <form class="contact-form" action="/api/contact" method="post">
+        <p class="form-status" data-status="sent" hidden>Message sent.</p>
+        <p class="form-status" data-status="error" hidden>That message was not sent. Check the fields and try again.</p>
+        <label>
+          Name
+          <input name="name" type="text" maxlength="80" required autocomplete="name">
+        </label>
+        <label>
+          Email
+          <input name="email" type="email" maxlength="254" required autocomplete="email">
+        </label>
+        <label>
+          Message
+          <textarea name="message" maxlength="2000" required rows="6"></textarea>
+        </label>
+        <label class="contact-trap" aria-hidden="true">
+          Website
+          <input name="website" type="text" tabindex="-1" autocomplete="off">
+        </label>
+        <input type="hidden" name="next" value="/contact.html">
+        <div class="cf-turnstile" data-sitekey="0x4AAAAAAGl4XXh64cd9onXF" data-action="contact"></div>
+        <button type="submit">Send message</button>
+      </form>
+    </section>
+    <footer>
+      <nav class="footer-nav" aria-label="Site">
+        <a href="./index.html">Sailings</a>
+        <a href="./about.html">About us</a>
+        <a href="./contact.html" aria-current="page">Contact us</a>
+      </nav>
+      <p>Built 2026-12-10 from all-20261210.csv. Open this folder in a browser; nothing is fetched from a server.</p>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var status = params.get("sent") === "1" ? "sent" : params.get("error") === "1" ? "error" : "";
+      if (!status) return;
+      var node = document.querySelector('.form-status[data-status="' + status + '"]');
+      if (node) node.hidden = false;
+    }());
+  </script>
+</body>
+</html>
